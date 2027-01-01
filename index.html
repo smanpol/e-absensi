@@ -16,6 +16,7 @@
     .attendance-toast{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(420px,calc(100vw - 28px));z-index:2147483647;background:#fff;border:1px solid #bbf7d0;border-left:5px solid #16a34a;border-radius:16px;padding:15px 17px;box-shadow:0 18px 55px #0f172a50;opacity:0;visibility:hidden;pointer-events:none}.attendance-toast.show{opacity:1;visibility:visible}.attendance-toast.processing{border-color:#bfdbfe;border-left-color:#2563eb}.attendance-toast.duplicate,.attendance-toast.warn{border-color:#fde68a;border-left-color:#d97706}.attendance-toast.error{border-color:#fecaca;border-left-color:#dc2626}.toast-title{font-size:16px;font-weight:800;color:#166534;line-height:1.35}.duplicate .toast-title,.warn .toast-title{color:#92400e}.error .toast-title{color:#991b1b}.toast-name{font-size:12px;font-weight:600;color:#24364b;line-height:1.5;margin-top:4px;overflow-wrap:anywhere}.toast-date{font-size:12px;font-weight:500;color:#64748b;line-height:1.45;margin-top:4px}
     .footer{text-align:center;font-size:12px;color:var(--muted);padding:8px 0 20px}
     .gate{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;background:#16324ff2}.gate[hidden]{display:none}.gate-box{width:min(400px,100%);max-height:100%;overflow:auto;background:#fff;border-radius:18px;border-top:6px solid #dc2626;padding:22px}.gate-box h2{margin:0 0 10px;font-size:19px}.gate-box p{margin:0 0 14px;font-size:14px;line-height:1.55}.gate-box .btn{width:100%}
+    .loc-info{margin-top:10px;padding:12px 13px;border:1px solid var(--line);border-radius:12px;background:#f8fafc;font-size:13px;line-height:1.55;overflow-wrap:anywhere}.loc-info a{display:inline-block;margin-top:6px;color:var(--blue);font-weight:700}.loc-info a[hidden]{display:none}.loc-credit{font-size:11px;color:var(--muted);margin-top:6px}
     @media(min-width:600px){main{padding-top:24px}.panel{padding:22px}}
   </style>
 </head>
@@ -27,6 +28,12 @@
     <div id="reader"><div class="camera-placeholder">Tekan <b>Buka Kamera</b>, lalu izinkan akses kamera pada browser.</div></div>
     <div class="actions"><button id="startBtn" class="btn primary" type="button">Buka Kamera</button><button id="stopBtn" class="btn light" type="button" disabled>Tutup Kamera</button></div>
     <p class="help">Aktifkan Lokasi sebelum mulai melakukan scan QR.</p>
+    <div class="loc-info">
+      <div><b>Koordinat:</b> <span id="locCoord">menunggu lokasi…</span></div>
+      <div><b>Alamat:</b> <span id="locAddress">-</span></div>
+      <a id="locMap" target="_blank" rel="noopener" hidden>Lihat di Google Maps</a>
+      <div class="loc-credit">Data alamat © kontributor OpenStreetMap</div>
+    </div>
     <div id="scanStatus" class="status" style="margin-top:12px"><span class="dot"></span><span>Kamera belum dijalankan.</span></div>
   </section>
   <div class="footer">Copyright © 2027 · by Birwan, S.Kom., Gr.</div>
@@ -92,7 +99,42 @@
   }
 
   // ---------- Wajib lokasi ----------
-  function lokasiAktif() {
+  let titikAlamat = null;   // titik terakhir yang alamatnya sudah didapat
+  let alamatTerakhir = '';
+  let waktuCariAlamat = 0;
+
+  function jarakMeter(a, b) {
+    const r = Math.PI / 180;
+    const x = (b.longitude - a.longitude) * r * Math.cos((a.latitude + b.latitude) * r / 2);
+    const y = (b.latitude - a.latitude) * r;
+    return Math.hypot(x, y) * 6371000;
+  }
+
+  async function tampilkanLokasi(c) {
+    const titik = c.latitude.toFixed(6) + ', ' + c.longitude.toFixed(6);
+    $('locCoord').textContent = titik + ' (akurasi ±' + Math.round(c.accuracy) + ' m)';
+    $('locMap').href = 'https://www.google.com/maps?q=' + c.latitude + ',' + c.longitude;
+    $('locMap').hidden = false;
+    // Alamat dicari ulang hanya jika berpindah > 30 m, paling cepat tiap 15 detik
+    if (titikAlamat && jarakMeter(titikAlamat, c) < 30) { $('locAddress').textContent = alamatTerakhir; return; }
+    if (Date.now() - waktuCariAlamat < 15000) return;
+    waktuCariAlamat = Date.now();
+    $('locAddress').textContent = 'mencari alamat…';
+    try {
+      const res = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=id&lat=' + c.latitude + '&lon=' + c.longitude);
+      if (!res.ok) throw new Error(res.status);
+      const data = await res.json();
+      if (!data.display_name) throw new Error('kosong');
+      titikAlamat = { latitude: c.latitude, longitude: c.longitude };
+      alamatTerakhir = data.display_name;
+      if (lokasiOk) $('locAddress').textContent = alamatTerakhir;
+    } catch(_) {
+      if (lokasiOk) $('locAddress').textContent = 'Alamat belum bisa dimuat, akan dicoba lagi.';
+    }
+  }
+
+  function lokasiAktif(pos) {
+    tampilkanLokasi(pos.coords);
     lokasiOk = true;
     gate.hidden = true;
     main.inert = false;
@@ -100,6 +142,9 @@
 
   function lokasiMati(pesan) {
     lokasiOk = false;
+    $('locCoord').textContent = 'lokasi tidak aktif';
+    $('locAddress').textContent = '-';
+    $('locMap').hidden = true;
     $('locText').textContent = pesan;
     gate.hidden = false;
     main.inert = true;
@@ -114,7 +159,7 @@
     if (memeriksaLokasi || document.hidden) return;
     memeriksaLokasi = true;
     navigator.geolocation.getCurrentPosition(
-      () => { memeriksaLokasi = false; lokasiAktif(); },
+      pos => { memeriksaLokasi = false; lokasiAktif(pos); },
       err => {
         memeriksaLokasi = false;
         if (err.code === err.PERMISSION_DENIED) {
@@ -168,7 +213,7 @@
     scannerRunning = false; busy = false;
     $('startBtn').disabled = false; $('stopBtn').disabled = true;
     setStatus(scanStatus, 'Kamera dihentikan.');
-    reader.innerHTML = '<div class="camera-placeholder">Tekan <b>Mulai Kamera</b> untuk memindai QR.</div>';
+    reader.innerHTML = '<div class="camera-placeholder">Tekan <b>Buka Kamera</b> untuk memindai QR.</div>';
     scanner = null;
   }
 
