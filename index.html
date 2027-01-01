@@ -150,9 +150,9 @@
     if (!aturanLokasi) tolak = 'Memuat batas lokasi absensi… Pastikan internet aktif.';
     else if (aturanLokasi.aktif) {
       const jarak = jarakMeter({ latitude: aturanLokasi.lat, longitude: aturanLokasi.lng }, posisi);
-      if (jarak - Math.min(posisi.accuracy, 30) > aturanLokasi.radius) tolak = 'Anda di luar area absensi. Jarak ' + Math.round(jarak) + ' m dari titik, batas ' + aturanLokasi.radius + ' m.';
+      if (jarak - Math.min(posisi.accuracy, 30) > aturanLokasi.radius) tolak = 'Anda terdeteksi berada di luar area. Jarak ' + Math.round(jarak) + ' m dari titik koordinat sekolah. batas toleransi dari titik koordinat sekolah adalah ' + aturanLokasi.radius + ' m.';
     }
-    $('locTitle').textContent = tolak ? 'Scanner belum bisa dipakai' : '';
+    $('locTitle').textContent = tolak ? 'Verifikasi Area' : '';
     if (tolak) {
       lokasiOk = false;
       $('locText').textContent = tolak;
@@ -190,7 +190,7 @@
       err => {
         memeriksaLokasi = false;
         if (err.code === err.PERMISSION_DENIED) {
-          lokasiMati('Akses lokasi ditolak atau lokasi HP mati. Nyalakan Lokasi (GPS), izinkan Lokasi untuk situs ini di setelan browser, lalu muat ulang halaman.');
+          lokasiMati('Akses lokasi ditolak atau GPS HP tidak aktif. Nyalakan Lokasi (GPS) di HP, izinkan Lokasi untuk situs ini di setelan browser, lalu muat ulang halaman.');
         } else if (err.code === err.POSITION_UNAVAILABLE) {
           lokasiMati('Lokasi tidak aktif. Nyalakan Lokasi (GPS) di HP, lalu tekan Coba lagi.');
         } else if (!lokasiOk) {
