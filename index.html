@@ -32,6 +32,7 @@
       <div><b>Koordinat:</b> <span id="locCoord">menunggu lokasi…</span></div>
       <div><b>Alamat:</b> <span id="locAddress">-</span></div>
       <a id="locMap" target="_blank" rel="noopener" hidden>Lihat di Google Maps</a>
+      <div class="loc-credit">Data alamat © kontributor OpenStreetMap</div>
     </div>
     <div id="scanStatus" class="status" style="margin-top:12px"><span class="dot"></span><span>Kamera belum dijalankan.</span></div>
   </section>
@@ -132,14 +133,41 @@
     }
   }
 
+  let aturanLokasi = null;
+  let posisi = null;
+
+  async function muatAturan() {
+    try {
+      const res = await jsonp({ action: 'geofence' });
+      if (res && res.success) { aturanLokasi = res.lokasi; cekLokasi(); }
+    } catch(_) {}
+  }
+
   function lokasiAktif(pos) {
-    tampilkanLokasi(pos.coords);
+    posisi = pos.coords;
+    tampilkanLokasi(posisi);
+    let tolak = '';
+    if (!aturanLokasi) tolak = 'Memuat batas lokasi absensi… Pastikan internet aktif.';
+    else if (aturanLokasi.aktif) {
+      const jarak = jarakMeter({ latitude: aturanLokasi.lat, longitude: aturanLokasi.lng }, posisi);
+      if (jarak - Math.min(posisi.accuracy, 30) > aturanLokasi.radius) tolak = 'Anda di luar area absensi. Jarak ' + Math.round(jarak) + ' m dari titik, batas ' + aturanLokasi.radius + ' m.';
+    }
+    $('locTitle').textContent = tolak ? 'Scanner belum bisa dipakai' : '';
+    if (tolak) {
+      lokasiOk = false;
+      $('locText').textContent = tolak;
+      gate.hidden = false;
+      main.inert = true;
+      if (scannerRunning) stopCamera();
+      return;
+    }
     lokasiOk = true;
     gate.hidden = true;
     main.inert = false;
   }
 
   function lokasiMati(pesan) {
+    $('locTitle').textContent = 'Aplikasi membutuhkan akses lokasi';
     lokasiOk = false;
     $('locCoord').textContent = 'lokasi tidak aktif';
     $('locAddress').textContent = '-';
@@ -244,7 +272,7 @@
     showAttendanceToast('Memproses Absensi…', 'Sedang memeriksa data siswa', nisn, '', '', 'processing');
     setStatus(scanStatus, 'QR terbaca. Memeriksa status kehadiran…');
     try {
-      const res = await jsonp({action:'scan', nisn});
+      const res = await jsonp({action:'scan', nisn, lat: posisi.latitude, lng: posisi.longitude, akurasi: posisi.accuracy});
       if (res && res.duplicate) {
         const namaMurid = res.nama || 'Siswa';
         showAttendanceToast(namaMurid + ' sudah melakukan absensi hari ini', namaMurid, res.nisn || nisn, res.tanggal || '', res.waktu || '', 'duplicate');
@@ -282,6 +310,8 @@
   window.addEventListener('pagehide', () => { try { if (scanner && scanner.isScanning) scanner.stop(); } catch(_) {} });
   document.addEventListener('visibilitychange', cekLokasi);
   setInterval(cekLokasi, 5000);
+  setInterval(muatAturan, 60000);
+  muatAturan();
   main.inert = true;
   cekLokasi();
 })();
