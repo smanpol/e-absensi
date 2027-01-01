@@ -149,7 +149,7 @@
       }
       scannerRunning = true;
       $('stopBtn').disabled = false;
-      setStatus(scanStatus, 'Kamera aktif. Arahkan QR NISN ke dalam bingkai.', 'good');
+      setStatus(scanStatus, 'Kamera aktif. Arahkan kamera scanner ke QR kartu absensi siswa.', 'good');
       if (!lokasiOk) await stopCamera();
     } catch(e) {
       const name = e && e.name ? e.name : '';
